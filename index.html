@@ -1,0 +1,49 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>المدير ميرو</title>
+<style>:root{color-scheme:light dark;--a:#0d8f86}body{font:17px/1.7 system-ui,sans-serif;max-width:640px;margin:auto;padding:14px}
+input,button{font:inherit;padding:10px;border-radius:10px;border:1px solid #8886}input:not([type=checkbox]){width:100%;box-sizing:border-box;margin:4px 0}
+button{cursor:pointer}details{border:1px solid #8886;border-radius:12px;padding:10px;margin:8px 0}label{display:inline-block;margin-inline-end:14px}
+input[type=checkbox]{width:26px;height:26px;vertical-align:middle;accent-color:var(--a)}a{color:var(--a)}.row{padding:6px 0}progress{width:100%;accent-color:var(--a)}[hidden]{display:none}</style></head><body>
+<h1>المدير ميرو</h1><div id="msg" role="status"></div>
+<div id="login" hidden><input id="em" type="email" placeholder="الإيميل" dir="ltr"><input id="pw" type="password" placeholder="كلمة السر" dir="ltr"><button id="in">دخول</button></div>
+<div id="app" hidden><b id="sum"></b><progress id="bar"></progress><div id="list"></div>
+<p><button id="ref">🔄 تحديث</button> <button id="exp">⬇️ نسخة احتياطية</button> <label>استعادة نسخة: <input id="imp" type="file" accept=".json"></label> <button id="out">خروج</button></p></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+const db=supabase.createClient('https://jtkkedegenyumvcvjgha.supabase.co','sb_publishable_bHgyy_MZX6UR7JuIfnxPcg_tcjzC43I');
+const get=(k,d)=>{try{return JSON.parse(localStorage[k])??d}catch(e){return d}},put=(k,v)=>{try{localStorage[k]=JSON.stringify(v)}catch(e){}};
+let uid,courses=get('mc',[]),done=get('md',{}),queue=get('mq',{}),busy=false;
+const say=t=>$('msg').textContent=t;
+const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'});
+async function flush(){if(busy||!uid)return;busy=true;
+ for(const [k,v] of Object.entries(queue)){const [c,n]=k.split('_').map(Number);
+  const {error}=v?await db.from('lesson_progress').upsert({user_id:uid,course_id:c,n,done_on:v},{onConflict:'user_id,course_id,n'})
+   :await db.from('lesson_progress').delete().match({course_id:c,n});
+  if(error){say('⚠️ لسه ما اتزامنش: '+error.message);break}
+  if(queue[k]===v){delete queue[k];put('mq',queue)}}
+ busy=false;if(!Object.keys(queue).length)say('✅ متزامن')}
+async function load(){await flush();
+ const c=await db.from('courses').select('*').order('id'),p=await db.from('lesson_progress').select('course_id,n,done_on');
+ const e=c.error||p.error;if(e){say('⚠️ '+e.message+' (بعرض آخر نسخة محفوظة)');return draw()}
+ courses=c.data;done=Object.fromEntries(p.data.map(r=>[r.course_id+'_'+r.n,r.done_on]));
+ for(const [k,v] of Object.entries(queue))v?done[k]=v:delete done[k];
+ put('mc',courses);put('md',done);if(!Object.keys(queue).length)say('✅ متزامن');draw()}
+function draw(){const open=[...document.querySelectorAll('details[open]')].map(d=>d.dataset.c);
+ const total=courses.reduce((s,c)=>s+c.lessons,0),n=Object.keys(done).length;
+ $('sum').textContent=n+' من '+total+' درس';$('bar').max=total||1;$('bar').value=n;
+ $('list').innerHTML=courses.map(c=>{let r='',k=0;for(let i=1;i<=c.lessons;i++){const id=c.id+'_'+i,x=done[id];if(x)k++;
+  r+=`<div class="row"><label><input type="checkbox" data-k="${id}" ${x?'checked':''}> حلقة ${i}</label><a target="_blank" rel="noopener" href="https://www.youtube.com/watch?list=${c.playlist_id}&index=${i-1}">▶ شاهد</a></div>`}
+  return`<details data-c="${c.id}" ${open.includes(String(c.id))?'open':''}><summary>م${c.level} · ${c.name} (${k}/${c.lessons})</summary>${r}</details>`}).join('')}
+function set(k,v){queue[k]=v;v?done[k]=v:delete done[k];put('mq',queue);put('md',done)}
+$('list').onchange=e=>{const k=e.target.dataset.k;if(!k)return;set(k,e.target.checked?today():null);say('⏳ بحفظ…');draw();flush()};
+function show(s){uid=s?.user.id;$('login').hidden=!!s;$('app').hidden=!s;if(s){draw();load()}}
+$('in').onclick=async()=>{say('⏳');const {data,error}=await db.auth.signInWithPassword({email:$('em').value.trim(),password:$('pw').value});if(error)return say('⚠️ '+error.message);$('pw').value='';show(data.session)};
+$('out').onclick=async()=>{await flush();if(Object.keys(queue).length)return say('⚠️ فيه تعديلات لسه ما اتزامنتش');await db.auth.signOut();['mc','md','mq'].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});done={};courses=[];say('');show(null)};
+$('ref').onclick=load;
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({date:today(),done})],{type:'application/json'}));a.download='mero-backup-'+today()+'.json';a.click()};
+$('imp').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text()).done;let k=0;
+ for(const [id,v] of Object.entries(d))if(/^\d+_\d+$/.test(id)&&/^\d{4}-\d\d-\d\d$/.test(v)){set(id,v);k++}
+ draw();await flush();say('رجعت '+k+' درس من النسخة')}catch(x){say('⚠️ الملف مش نسخة صالحة')}e.target.value=''};
+addEventListener('online',load);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&uid)load()});
+db.auth.getSession().then(({data})=>show(data.session));
+</script></body></html>
