@@ -6,7 +6,7 @@ input,select,button{font:inherit;padding:7px;border-radius:9px;border:1px solid 
 <input type="date" id="date">
 <div class="c" id="report"></div>
 <div class="c"><b>➕ أضف لليوم:</b> <button data-q="راحة|60">🛌 راحة ساعة</button> <button data-q="راحة|120">🛌 راحة ساعتين</button> <button data-q="مشوار|60">🚶 مشوار</button> <button data-q="صلاة|20">🕌 صلاة</button> <button data-q="|">✍️ حاجة تانية</button> <button id="nxt">🌙 خطّط بكرة</button> <button id="carry">↪️ رحّل مهامي الناقصة لبكرة</button></div>
-<div id="plan"></div>
+<div class="c"><button id="cp">📋 انسخ حالتي للمرشد</button><textarea id="cpt" rows="6" style="width:100%;margin-top:6px" hidden></textarea></div><div id="plan"></div>
 <details class="c"><summary>📅 جدولي والتزاماتي الطويلة</summary><div id="cms"></div>
 <p><select id="cw"><option value="0">الأحد</option><option value="1">الاثنين</option><option value="2">الثلاثاء</option><option value="3">الأربعاء</option><option value="4">الخميس</option><option value="5">الجمعة</option><option value="6">السبت</option></select> <input type="time" id="ct"> <input type="number" id="cm" placeholder="دقيقة" style="width:80px"> <input id="cx" placeholder="الاسم"> <select id="ck"><option value="class">محاضرة (فيها مواصلات)</option><option value="event">موعد</option></select> <button id="cadd">أضف كل أسبوع</button></p>
 <p><b>استيراد جدول</b><br><small>سطر لكل موعد: الأحد 09:00 120 محاضرة فيزياء — أو — 2027-01-05 10:00 180 امتحان</small><textarea id="imp" rows="5" style="width:100%"></textarea><button id="ipv">استيراد</button></p></details><div class="c"><b>📝 مهامي وملاحظاتي</b><div id="todo"></div><input id="tx" placeholder="اكتب أي حاجة…"> <button id="tadd">+</button><textarea id="dn" rows="3" style="width:100%;margin-top:8px" placeholder="ملاحظات اليوم"></textarea></div>
@@ -101,6 +101,17 @@ $('ipv').onclick=()=>{const {ok,bad}=parseLines($('imp').value);if(bad.length)re
 $('cadd').onclick=()=>{const t=$('ct').value,m=+$('cm').value,x=$('cx').value.trim();if(!t||!(m>0)||!x)return say('اكتب الساعة والمدة والاسم.');addCommits([{weekday:+$('cw').value,on_date:null,start_time:t,minutes:m,title:x,kind:$('ck').value,source:'user'}])};
 $('nxt').onclick=()=>{$('date').value=next(today());render();scrollTo(0,0)};
 $('carry').onclick=async()=>{const d=$('date').value,all=days[d]?.todo||[],inc=all.filter(x=>!x.ok);if(!inc.length)return say('مفيش مهام ناقصة.');const n=next(d);await saveDay(n,{todo:[...(days[n]?.todo||[]),...inc]});await saveDay(d,{todo:all.filter(x=>x.ok)});say('↪️ اتنقلت '+inc.length+' لبكرة')};
+$('cp').onclick=async()=>{if(!prof?.wake||!prof?.sleep)return say('اكتب مواعيد الصحيان والنوم الأول.');
+ const d=today(),p=build(d),n=Object.keys(done).length,tot=courses.reduce((s,c)=>s+c.lessons,0),L=[];
+ L.push('حالتي في ميرو — '+d+' الساعة '+t12(min(new Date().toLocaleTimeString('en-GB',{timeZone:'Africa/Cairo'}))));
+ L.push('الإنجليزي: '+n+' من '+tot+' درس. '+courses.filter(c=>c.level===1).map(c=>c.name+' '+Object.keys(done).filter(k=>k.startsWith(c.id+'_')).length+'/'+c.lessons).join('، '));
+ L.push('جدول النهارده: '+p.rows.filter(r=>r.b>r.a).map(r=>t12(r.a)+' '+r.label+(r.l&&done[r.l.id]?' (خلصت)':'')).join(' | '));
+ if(p.miss.length)L.push('مشاكل في الجدول: '+p.miss.join('، '));
+ const td=(days[d]?.todo||[]).filter(x=>!x.ok).map(x=>x.x);if(td.length)L.push('مهام ناقصة: '+td.join('، '));
+ L.push('امتحانات جاية: '+exams.filter(e=>e.exam_date>=d).map(e=>e.exam_date+' '+e.name).join('، '));
+ const cm=commits.map(c=>(c.weekday!=null?DN[c.weekday]:c.on_date)+' '+c.start_time.slice(0,5)+' '+c.minutes+'د '+c.title);if(cm.length)L.push('التزامات: '+cm.join('، '));
+ L.push('إعدادات: صحيان '+prof.wake.slice(0,5)+'، نوم '+prof.sleep.slice(0,5)+'، مواصلات '+(prof.commute_min||0)+' د، قيلولة '+(prof.nap_min||0)+' د');
+ const s=L.join('\n');$('cpt').hidden=false;$('cpt').value=s;try{await navigator.clipboard.writeText(s);say('✅ اتنسخت. الصقها في المحادثة مع Claude.')}catch(e){say('انسخ النص من الخانة اللي تحت.')}};
 $('tadd').onclick=()=>{const x=$('tx').value.trim();if(!x)return;const d=$('date').value;$('tx').value='';saveDay(d,{todo:[...(days[d]?.todo||[]),{x,ok:false}]})};
 $('in').onclick=async()=>{const {error}=await db.auth.signInWithPassword({email:$('em').value.trim(),password:$('pw').value});if(error)return say('⚠️ '+error.message);location.reload()};
 load();
